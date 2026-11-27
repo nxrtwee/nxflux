@@ -91,11 +91,13 @@ NSData *TXZipDecryptEntry(const uint8_t *entryData, NSUInteger entryLen,
         return nil;
     }
     CCCryptorRef cryptor = NULL;
+    // kCCModeOptionCTR_BE: WinZip AES uses the standard big-endian counter
+    // (CommonCrypto's default CTR increments little-endian).
     CCCryptorStatus st = CCCryptorCreateWithMode(kCCEncrypt,           // CTR decrypt == encrypt
                                                  kCCModeCTR, kCCAlgorithmAES,
                                                  ccNoPadding, iv,
                                                  derived, kAESKeySize,
-                                                 NULL, 0, 0, &cryptor);
+                                                 NULL, 0, 0, kCCModeOptionCTR_BE, &cryptor);
     if (st != kCCSuccess) {
         if (err) *err = @"CCCryptorCreateWithMode failed";
         return nil;

@@ -94,15 +94,19 @@ static void TXParseKeyStem(NSString *stem, NSString **langOut, NSString **digitO
                                error:&e];
     NSTextCheckingResult *m = [re firstMatchInString:stem options:0 range:NSMakeRange(0, stem.length)];
     if (m.numberOfRanges >= 3) {
-        if (m.rangeAtIndex(1).location != NSNotFound)
-            lang = [stem substringWithRange:m.rangeAtIndex(1)];
-        digit = [stem substringWithRange:m.rangeAtIndex(2)];
-        if (m.numberOfRanges >= 4 && m.rangeAtIndex(3).location != NSNotFound) {
-            NSString *sub = [stem substringWithRange:m.rangeAtIndex(3)];
-            NSCharacterSet *ws = [NSCharacterSet whitespaceCharacterSet];
-            sub = [sub stringByTrimmingCharactersInSet:ws];
-            NSArray *noise = @[@"bold", @"regular", @"white", @"black", @"light", @"dark", @"normal"];
-            if (sub.length && ![noise containsObject:sub.lowercaseString]) subtext = sub;
+        NSRange r1 = [m rangeAtIndex:1];
+        if (r1.location != NSNotFound)
+            lang = [stem substringWithRange:r1];
+        digit = [stem substringWithRange:[m rangeAtIndex:2]];
+        if (m.numberOfRanges >= 4) {
+            NSRange r3 = [m rangeAtIndex:3];
+            if (r3.location != NSNotFound) {
+                NSString *sub = [stem substringWithRange:r3];
+                NSCharacterSet *ws = [NSCharacterSet whitespaceCharacterSet];
+                sub = [sub stringByTrimmingCharactersInSet:ws];
+                NSArray *noise = @[@"bold", @"regular", @"white", @"black", @"light", @"dark", @"normal"];
+                if (sub.length && ![noise containsObject:sub.lowercaseString]) subtext = sub;
+            }
         }
     }
     if (langOut) *langOut = lang;
