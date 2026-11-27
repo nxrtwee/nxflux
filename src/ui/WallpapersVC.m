@@ -419,14 +419,14 @@
     BOOL isEncrypted = [path.lowercaseString hasSuffix:@".tendiex"];
 
     NSMutableArray<UIAction *> *actions = [NSMutableArray array];
-    [actions addObject:[UIAction actionWithTitle:NSLocalizedString(@"Apply", nil) image:[UIImage systemImageNamed:@"paintbrush"] handler:^(__kindof UIAction *a) {
+    [actions addObject:[UIAction actionWithTitle:NSLocalizedString(@"Apply", nil) image:[UIImage systemImageNamed:@"paintbrush"] identifier:nil handler:^(__kindof UIAction *a) {
         [self applyFiles:@[path]];
     }]];
-    [actions addObject:[UIAction actionWithTitle:NSLocalizedString(@"Convert to .tendies", nil) image:[UIImage systemImageNamed:@"arrow.2.squarepath"] handler:^(__kindof UIAction *a) {
+    [actions addObject:[UIAction actionWithTitle:NSLocalizedString(@"Convert to .tendies", nil) image:[UIImage systemImageNamed:@"arrow.2.squarepath"] identifier:nil handler:^(__kindof UIAction *a) {
         [self convertFile:path];
     }]];
     if (isEncrypted) {
-        [actions addObject:[UIAction actionWithTitle:NSLocalizedString(@"Recover .tendiex password", nil) image:[UIImage systemImageNamed:@"key"] handler:^(__kindof UIAction *a) {
+        [actions addObject:[UIAction actionWithTitle:NSLocalizedString(@"Recover .tendiex password", nil) image:[UIImage systemImageNamed:@"key"] identifier:nil handler:^(__kindof UIAction *a) {
             [self recoverPasswordForFile:path];
         }]];
     }
@@ -435,7 +435,7 @@
         [self deleteFile:path];
     }];
     del.attributes = UIMenuElementAttributesDestructive;
-    [actions addAction:del];
+    [actions addObject:del];
 
     return [UIContextMenuConfiguration configurationWithIdentifier:nil previewProvider:nil actionProvider:^UIMenu *(NSArray<UIMenuElement *> *suggested) {
         return [UIMenu menuWithTitle:@"" children:actions];

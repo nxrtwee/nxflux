@@ -202,7 +202,7 @@
     if (indexPath.section != 1) return nil;
     NSString *path = self.files[indexPath.row];
     NSMutableArray<UIAction *> *actions = [NSMutableArray array];
-    [actions addObject:[UIAction actionWithTitle:NSLocalizedString(@"Apply", nil) image:[UIImage systemImageNamed:@"lock.keypad"] handler:^(__kindof UIAction *a) {
+    [actions addObject:[UIAction actionWithTitle:NSLocalizedString(@"Apply", nil) image:[UIImage systemImageNamed:@"lock.keypad"] identifier:nil handler:^(__kindof UIAction *a) {
         [self applyFile:path];
     }]];
     UIAction *del = [UIAction actionWithTitle:NSLocalizedString(@"Delete", nil) image:[UIImage systemImageNamed:@"trash"]
