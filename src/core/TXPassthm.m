@@ -307,20 +307,27 @@ static NSArray<NSString *> *TXDiscoverTelephonyDirs(void) {
 }
 
 // Back up existing keycaps once (first apply keeps the stock images).
+// Keycaps live both in the dir root and in the _big variant subdir.
 static int TXBackupDir(NSString *name, NSString *link) {
     NSFileManager *fm = [NSFileManager defaultManager];
     NSString *bdir = [TXPassthmBackupRoot() stringByAppendingPathComponent:name];
-    if (![fm fileExistsAtPath:bdir]) {
-        [fm createDirectoryAtPath:bdir withIntermediateDirectories:YES attributes:nil error:nil];
-    }
+    [fm createDirectoryAtPath:[bdir stringByAppendingPathComponent:@"_big"]
+       withIntermediateDirectories:YES attributes:nil error:nil];
     int n = 0;
-    NSArray *files = [fm contentsOfDirectoryAtPath:link error:nil] ?: @[];
-    for (NSString *f in files) {
-        if (!TXIsKeycapImage(f)) continue;
-        NSString *dest = [bdir stringByAppendingPathComponent:f];
-        if ([fm fileExistsAtPath:dest]) continue; // never overwrite the original backup
-        NSString *src = [link stringByAppendingPathComponent:f];
-        if ([fm copyItemAtPath:src toPath:dest error:nil]) n++;
+    for (NSString *sub in @[@"", @"_big"]) {
+        NSString *srcBase = sub.length ? [link stringByAppendingPathComponent:sub] : link;
+        NSString *dstBase = sub.length ? [bdir stringByAppendingPathComponent:sub] : bdir;
+        if (![fm fileExistsAtPath:dstBase]) {
+            [fm createDirectoryAtPath:dstBase withIntermediateDirectories:YES attributes:nil error:nil];
+        }
+        NSArray *files = [fm contentsOfDirectoryAtPath:srcBase error:nil] ?: @[];
+        for (NSString *f in files) {
+            if (!TXIsKeycapImage(f)) continue;
+            NSString *dest = [dstBase stringByAppendingPathComponent:f];
+            if ([fm fileExistsAtPath:dest]) continue; // never overwrite the original backup
+            NSString *src = [srcBase stringByAppendingPathComponent:f];
+            if ([fm copyItemAtPath:src toPath:dest error:nil]) n++;
+        }
     }
     return n;
 }
@@ -380,17 +387,22 @@ BOOL TXApplyPassthm(NSURL *url, int *count, NSString **err) {
             continue;
         }
         backed += TXBackupDir(name, link);
-        for (NSString *fname in items) {
-            NSData *d = items[fname];
-            if ([fm createFileAtPath:[link stringByAppendingPathComponent:fname]
-                            contents:d attributes:nil]) {
-                written++;
-            } else {
-                failed++;
+        // keycaps live in the dir root and in the _big variant subdir
+        NSString *bigLink = [link stringByAppendingPathComponent:@"_big"];
+        [fm createDirectoryAtPath:bigLink withIntermediateDirectories:YES attributes:nil error:nil];
+        for (NSString *dst in @[link, bigLink]) {
+            for (NSString *fname in items) {
+                NSData *d = items[fname];
+                if ([fm createFileAtPath:[dst stringByAppendingPathComponent:fname]
+                                contents:d attributes:nil]) {
+                    written++;
+                } else {
+                    failed++;
+                }
             }
         }
         if (verifyName) {
-            NSData *rb = [NSData dataWithContentsOfFile:[link stringByAppendingPathComponent:verifyName]];
+            NSData *rb = [NSData dataWithContentsOfFile:[bigLink stringByAppendingPathComponent:verifyName]];
             BOOL same = rb && [rb isEqualToData:verifyData];
             BQLog(@"passthm: %@ readback %@ (wrote %d, failed %d)", name, same ? @"OK" : @"MISMATCH", written, failed);
             if (!same) readbackOk = NO;
@@ -419,23 +431,35 @@ BOOL TXRevertPassthm(NSString **err) {
     for (NSString *name in dirs) {
         NSString *bdir = [root stringByAppendingPathComponent:name];
         NSString *link = nil;
-        int64_t h = BQEscape([TXTelephonyCachesRoot() stringByAppendingPathComponent:name], &link);
+        int64_t h = TXEscapeRetry([TXTelephonyCachesRoot() stringByAppendingPathComponent:name], &link, 3);
         if (h < 0) continue;
-        // remove everything currently in the cache dir, then restore the backup
-        NSArray *cur = [fm contentsOfDirectoryAtPath:link error:nil] ?: @[];
-        for (NSString *f in cur) {
-            if (!TXIsKeycapImage(f)) continue;
-            [fm removeItemAtPath:[link stringByAppendingPathComponent:f] error:nil];
+        // remove everything currently in the cache dir (+ _big), then restore the backup
+        NSString *bigLink = [link stringByAppendingPathComponent:@"_big"];
+        NSString *bigBak = [bdir stringByAppendingPathComponent:@"_big"];
+        for (NSString *base in @[link, bigLink]) {
+            NSArray *cur = [fm contentsOfDirectoryAtPath:base error:nil] ?: @[];
+            for (NSString *f in cur) {
+                if (!TXIsKeycapImage(f)) continue;
+                [fm removeItemAtPath:[base stringByAppendingPathComponent:f] error:nil];
+            }
         }
-        NSArray *bak = [fm contentsOfDirectoryAtPath:bdir error:nil] ?: @[];
-        for (NSString *f in bak) {
-            [fm copyItemAtPath:[bdir stringByAppendingPathComponent:f]
-                        toPath:[link stringByAppendingPathComponent:f] error:nil];
+        int restored = 0;
+        for (NSString *sub in @[@"", @"_big"]) {
+            NSString *srcBase = sub.length ? [bdir stringByAppendingPathComponent:sub] : bdir;
+            if (![fm fileExistsAtPath:srcBase]) continue;
+            NSString *dstBase = sub.length ? [link stringByAppendingPathComponent:sub] : link;
+            [fm createDirectoryAtPath:dstBase withIntermediateDirectories:YES attributes:nil error:nil];
+            NSArray *bak = [fm contentsOfDirectoryAtPath:srcBase error:nil] ?: @[];
+            for (NSString *f in bak) {
+                [fm copyItemAtPath:[srcBase stringByAppendingPathComponent:f]
+                            toPath:[dstBase stringByAppendingPathComponent:f] error:nil];
+                restored++;
+            }
         }
         BQEndEscape(h);
         [fm removeItemAtPath:bdir error:nil];
         any = YES;
-        BQLog(@"passthm: reverted %@ (%lu file(s) restored)", name, (unsigned long)bak.count);
+        BQLog(@"passthm: reverted %@ (%d file(s) restored)", name, restored);
     }
     if (!any) {
         if (err) *err = @"Could not reach any backed-up TelephonyUI dir (see log)";
