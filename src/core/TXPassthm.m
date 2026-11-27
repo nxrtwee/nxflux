@@ -205,15 +205,31 @@ static NSString *TXTelephonyCachesRoot(void) {
     return @"/var/mobile/Library/Caches";
 }
 
+// Escape with retries: the daemon intermittently returns a result without a
+// token (-5) even for valid targets; a retry usually flips it (observed on
+// iOS 27.0: fail -> success for the same path).
+static int64_t TXEscapeRetry(NSString *target, NSString **linkOut, int attempts) {
+    int64_t h = -1;
+    for (int i = 0; i < attempts; i++) {
+        h = BQEscape(target, linkOut);
+        if (h >= 0) {
+            if (i > 0) BQLog(@"passthm: escape %@ ok on retry %d", target, i + 1);
+            return h;
+        }
+        BQLog(@"passthm: escape %@ attempt %d failed (%lld)", target, i + 1, (long long)h);
+    }
+    return h;
+}
+
 // Probe one TelephonyUI dir for reachability through the escape.
 // When keepOpen is YES the escape stays open and *linkOut/*handleOut are set
 // for the caller; the caller MUST call BQEndEscape(*handleOut) afterwards.
 static BOOL TXProbeTelephonyDir(NSString *name, BOOL keepOpen, NSString **linkOut, int64_t *handleOut) {
     NSString *target = [TXTelephonyCachesRoot() stringByAppendingPathComponent:name];
     NSString *link = nil;
-    int64_t h = BQEscape(target, &link);
+    int64_t h = TXEscapeRetry(target, &link, 2);
     if (h < 0) {
-        BQLog(@"passthm: probe %@ failed (%lld)", target, (long long)h);
+        BQLog(@"passthm: probe %@ failed", target);
         return NO;
     }
     BOOL isDir = NO;
@@ -229,7 +245,7 @@ static BOOL TXProbeTelephonyDir(NSString *name, BOOL keepOpen, NSString **linkOu
 
 NSArray<NSString *> *TXPassthmTargetDirs(NSString **err) {
     NSMutableArray *out = [NSMutableArray array];
-    for (NSString *name in @[@"TelephonyUI-10", @"TelephonyUI-9", @"TelephonyUI-8", @"TelephonyUI-11"]) {
+    for (NSString *name in @[@"TelephonyUI-10", @"TelephonyUI-9", @"TelephonyUI-8", @"TelephonyUI-11", @"TelephonyUI-12"]) {
         if (TXProbeTelephonyDir(name, NO, NULL, NULL)) [out addObject:name];
     }
     if (!out.count && err) *err = @"No reachable TelephonyUI cache dirs on this build (see log)";
@@ -260,13 +276,34 @@ NSArray<NSString *> *TXPassthmListCacheDirs(NSString **err) {
 // Escape to the Caches root and create the TelephonyUI dir if missing.
 static BOOL TXEnsureTelephonyDir(NSString *name) {
     NSString *link = nil;
-    int64_t h = BQEscape(TXTelephonyCachesRoot(), &link);
+    int64_t h = TXEscapeRetry(TXTelephonyCachesRoot(), &link, 2);
     if (h < 0) return NO;
     NSString *child = [link stringByAppendingPathComponent:name];
     BOOL ok = [[NSFileManager defaultManager] createDirectoryAtPath:child
                                         withIntermediateDirectories:YES attributes:nil error:nil];
     BQEndEscape(h);
     return ok;
+}
+
+// Discover TelephonyUI dirs by listing the Caches root itself — on iOS 27
+// the dir numbering may differ (e.g. no TelephonyUI-10 at all), and probing
+// guessed names one by one misses whatever actually exists.
+static NSArray<NSString *> *TXDiscoverTelephonyDirs(void) {
+    NSString *link = nil;
+    int64_t h = TXEscapeRetry(TXTelephonyCachesRoot(), &link, 2);
+    if (h < 0) return @[];
+    NSArray *all = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:link error:nil] ?: @[];
+    NSMutableArray *out = [NSMutableArray array];
+    for (NSString *name in all) {
+        if ([name hasPrefix:@"TelephonyUI"]) [out addObject:name];
+    }
+    BQEndEscape(h);
+    if (out.count) {
+        BQLog(@"passthm: discovered TelephonyUI dirs: %@", [out componentsJoinedByString:@", "]);
+    } else {
+        BQLog(@"passthm: no TelephonyUI dirs found in Caches root");
+    }
+    return out;
 }
 
 // Back up existing keycaps once (first apply keeps the stock images).
@@ -315,44 +352,57 @@ BOOL TXApplyPassthm(NSURL *url, int *count, NSString **err) {
         return NO;
     }
 
-    NSArray *dirs = nil;
-    {
-        NSString *derr = nil;
-        dirs = TXPassthmTargetDirs(&derr);
-        if (!dirs.count) {
-            // TelephonyUI-10 missing entirely: create it, then retry
-            if (!TXEnsureTelephonyDir(@"TelephonyUI-10")) {
-                if (err) *err = derr ?: @"Could not prepare TelephonyUI caches";
-                return NO;
-            }
-            dirs = @[@"TelephonyUI-10"];
+    NSMutableArray<NSString *> *dirs = [TXDiscoverTelephonyDirs() mutableCopy];
+    if (!dirs) dirs = [NSMutableArray array];
+    if (!dirs.count) {
+        // nothing on disk at all: create the classic dir and use it
+        if (!TXEnsureTelephonyDir(@"TelephonyUI-10")) {
+            if (err) *err = @"Caches root is not reachable through the escape (see log)";
+            return NO;
         }
+        [dirs addObject:@"TelephonyUI-10"];
     }
 
     int written = 0;
+    int failed = 0;
     int backed = 0;
+    BOOL readbackOk = YES;
     NSFileManager *fm = [NSFileManager defaultManager];
+    NSString *verifyName = items.allObjects.firstObject;
+    NSData *verifyData = verifyName ? items[verifyName] : nil;
+
     for (NSString *name in dirs) {
         NSString *link = nil;
         NSString *target = [TXTelephonyCachesRoot() stringByAppendingPathComponent:name];
-        int64_t h = BQEscape(target, &link);
+        int64_t h = TXEscapeRetry(target, &link, 3);
         if (h < 0) {
-            BQLog(@"passthm: escape %@ failed (%lld)", target, (long long)h);
+            BQLog(@"passthm: escape %@ failed after retries", target);
             continue;
         }
         backed += TXBackupDir(name, link);
         for (NSString *fname in items) {
             NSData *d = items[fname];
             if ([fm createFileAtPath:[link stringByAppendingPathComponent:fname]
-                            contents:d attributes:nil]) written++;
+                            contents:d attributes:nil]) {
+                written++;
+            } else {
+                failed++;
+            }
+        }
+        if (verifyName) {
+            NSData *rb = [NSData dataWithContentsOfFile:[link stringByAppendingPathComponent:verifyName]];
+            BOOL same = rb && [rb isEqualToData:verifyData];
+            BQLog(@"passthm: %@ readback %@ (wrote %d, failed %d)", name, same ? @"OK" : @"MISMATCH", written, failed);
+            if (!same) readbackOk = NO;
         }
         BQEndEscape(h);
     }
     if (!written) {
-        if (err) *err = @"Could not write keycaps to any TelephonyUI dir (see log)";
+        if (err) *err = @"Could not write keycaps to any TelephonyUI dir (see log; run diagnostics and share the log)";
         return NO;
     }
-    BQLog(@"passthm: wrote %d file(s) to %@, backed up %d stock file(s)", written, [dirs componentsJoinedByString:@", "], backed);
+    BQLog(@"passthm: DONE wrote %d file(s) (failed %d) across %@ , backed up %d stock file(s), readback %@",
+          written, failed, [dirs componentsJoinedByString:@", "], backed, readbackOk ? @"OK" : @"MISMATCH");
     if (count) *count = written;
     return YES;
 }
