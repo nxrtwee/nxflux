@@ -368,7 +368,7 @@ BOOL TXApplyPassthm(NSURL *url, int *count, NSString **err) {
     int backed = 0;
     BOOL readbackOk = YES;
     NSFileManager *fm = [NSFileManager defaultManager];
-    NSString *verifyName = items.allObjects.firstObject;
+    NSString *verifyName = items.allKeys.firstObject;
     NSData *verifyData = verifyName ? items[verifyName] : nil;
 
     for (NSString *name in dirs) {
