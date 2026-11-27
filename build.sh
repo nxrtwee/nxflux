@@ -35,7 +35,7 @@ fi
 clang \
     -target arm64-apple-ios14.0 \
     -isysroot "$SDK" \
-    "${LINKER_FLAGS[@]}" \
+    ${LINKER_FLAGS[@]+"${LINKER_FLAGS[@]}"} \
     -fobjc-arc -fblocks -O2 \
     -Wall -Wno-unused-parameter -Wno-deprecated-declarations \
     -framework UIKit \
