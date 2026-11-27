@@ -20,7 +20,17 @@
     UIRefreshControl *rc = [[UIRefreshControl alloc] init];
     [rc addTarget:self action:@selector(reloadFiles) forControlEvents:UIControlEventValueChanged];
     self.refreshControl = rc;
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:NSLocalizedString(@"Edit", nil)
+                                                                              style:UIBarButtonItemStylePlain
+                                                                             target:self
+                                                                             action:@selector(toggleEdit)];
     [self reloadFiles];
+}
+
+- (void)toggleEdit {
+    BOOL editing = !self.tableView.editing;
+    [self.tableView setEditing:editing animated:YES];
+    self.navigationItem.rightBarButtonItem.title = editing ? NSLocalizedString(@"Done", nil) : NSLocalizedString(@"Edit", nil);
 }
 
 - (void)viewWillAppear:(BOOL)animated {
@@ -179,6 +189,32 @@
     cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
     cell.accessoryType = UITableViewCellAccessoryNone;
     return cell;
+}
+
+- (void)tableView:(UITableView *)tableView commitEditingStyle:(UITableViewCellEditingStyle)editingStyle forRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (editingStyle == UITableViewCellEditingStyleDelete && indexPath.section == 1) {
+        [[NSFileManager defaultManager] removeItemAtPath:self.files[indexPath.row] error:nil];
+        [self reloadFiles];
+    }
+}
+
+- (UIContextMenuConfiguration *)tableView:(UITableView *)tableView contextMenuConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath point:(CGPoint)point API_AVAILABLE(ios(13.0)) {
+    if (indexPath.section != 1) return nil;
+    NSString *path = self.files[indexPath.row];
+    NSMutableArray<UIAction *> *actions = [NSMutableArray array];
+    [actions addObject:[UIAction actionWithTitle:NSLocalizedString(@"Apply", nil) image:[UIImage systemImageNamed:@"lock.keypad"] handler:^(__kindof UIAction *a) {
+        [self applyFile:path];
+    }]];
+    UIAction *del = [UIAction actionWithTitle:NSLocalizedString(@"Delete", nil) image:[UIImage systemImageNamed:@"trash"]
+                                        identifier:nil handler:^(__kindof UIAction *a) {
+        [[NSFileManager defaultManager] removeItemAtPath:path error:nil];
+        [self reloadFiles];
+    }];
+    del.attributes = UIMenuElementAttributesDestructive;
+    [actions addObject:del];
+    return [UIContextMenuConfiguration configurationWithIdentifier:nil previewProvider:nil actionProvider:^UIMenu *(NSArray<UIMenuElement *> *suggested) {
+        return [UIMenu menuWithTitle:@"" children:actions];
+    }];
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {

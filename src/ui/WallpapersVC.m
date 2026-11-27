@@ -21,12 +21,22 @@
     UIRefreshControl *rc = [[UIRefreshControl alloc] init];
     [rc addTarget:self action:@selector(reloadFiles) forControlEvents:UIControlEventValueChanged];
     self.refreshControl = rc;
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:NSLocalizedString(@"Edit", nil)
+                                                                              style:UIBarButtonItemStylePlain
+                                                                             target:self
+                                                                             action:@selector(toggleEdit)];
     [self reloadFiles];
 }
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
     [self reloadFiles];
+}
+
+- (void)toggleEdit {
+    BOOL editing = !self.tableView.editing;
+    [self.tableView setEditing:editing animated:YES];
+    self.navigationItem.rightBarButtonItem.title = editing ? NSLocalizedString(@"Done", nil) : NSLocalizedString(@"Edit", nil);
 }
 
 - (NSString *)wallpapersDir {
@@ -50,13 +60,11 @@
     [self.refreshControl endRefreshing];
 }
 
-- (void)applyAll {
-    if (self.files.count == 0) {
-        TXAlert(self, NSLocalizedString(@"No wallpapers", nil), NSLocalizedString(@"Import a .tendies, .tendiex or .zip pack first.", nil));
-        return;
-    }
+#pragma mark - actions
+
+- (void)applyFiles:(NSArray<NSString *> *)paths {
     TXBusyView *busy = [TXBusyView showInView:self.view text:NSLocalizedString(@"Applying wallpapers...", nil)];
-    NSArray *snapshot = [self.files copy];
+    NSArray *snapshot = [paths copy];
     dispatch_async(BQWorkQueue(), ^{
         int total = 0;
         NSMutableArray<NSString *> *errors = [NSMutableArray array];
@@ -74,7 +82,7 @@
         dispatch_async(dispatch_get_main_queue(), ^{
             [busy hide];
             if (needsPassword) {
-                [self promptForPasswordAndRetry];
+                [self promptForPasswordAndRetry:^{ [self applyFiles:snapshot]; }];
                 return;
             }
             NSString *title = total > 0 ? NSLocalizedString(@"Wallpapers applied", nil) : NSLocalizedString(@"Apply failed", nil);
@@ -99,7 +107,15 @@
     });
 }
 
-- (void)promptForPasswordAndRetry {
+- (void)applyAll {
+    if (!self.files.count) {
+        TXAlert(self, NSLocalizedString(@"No wallpapers", nil), NSLocalizedString(@"Import a .tendies, .tendiex or .zip pack first.", nil));
+        return;
+    }
+    [self applyFiles:self.files];
+}
+
+- (void)promptForPasswordAndRetry:(void (^)(void))retry {
     UIAlertController *a = [UIAlertController alertControllerWithTitle:NSLocalizedString(@".tendiex password needed", nil)
                                                                message:NSLocalizedString(@"This pack is AES-encrypted and no password is set. Enter the password, or use “Recover .tendiex password” to run the offline dictionary search.", nil)
                                                         preferredStyle:UIAlertControllerStyleAlert];
@@ -115,33 +131,71 @@
         if (!pw.length) return;
         TXZipSetPassword(pw);
         [[NSUserDefaults standardUserDefaults] setObject:pw forKey:@"TXZipPassword"];
-        [self applyAll];
+        if (retry) retry();
     }]];
     [self presentViewController:a animated:YES completion:nil];
 }
 
+// Convert one pack; output lands next to the source.
+- (void)convertFile:(NSString *)path {
+    TXBusyView *busy = [TXBusyView showInView:self.view text:NSLocalizedString(@"Converting...", nil)];
+    dispatch_async(BQWorkQueue(), ^{
+        NSString *stem = path.lastPathComponent.stringByDeletingPathExtension;
+        NSString *outName;
+        if ([path.lowercaseString hasSuffix:@".tendies"]) {
+            outName = [stem stringByAppendingString:@"-converted.tendies"];
+        } else {
+            outName = [stem stringByAppendingString:@".tendies"];
+        }
+        NSString *out = [[path stringByDeletingLastPathComponent] stringByAppendingPathComponent:outName];
+        NSString *err = nil;
+        BOOL ok = TXConvertToTendies([NSURL fileURLWithPath:path], [NSURL fileURLWithPath:out], &err);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [busy hide];
+            [self reloadFiles];
+            if (!ok) {
+                BOOL isEncrypted = ([path.lowercaseString hasSuffix:@".tendiex"] && !TXZipHasPassword());
+                if (isEncrypted) {
+                    [self promptForPasswordAndRetry:^{ [self convertFile:path]; }];
+                } else {
+                    TXAlert(self, NSLocalizedString(@"Conversion failed", nil), err ?: @"unknown error");
+                }
+                return;
+            }
+            UIAlertController *a = [UIAlertController alertControllerWithTitle:NSLocalizedString(@"Conversion finished", nil)
+                                                                       message:[NSString stringWithFormat:NSLocalizedString(@"Saved as %@. You can now Apply it like any .tendies pack.", nil), outName]
+                                                                preferredStyle:UIAlertControllerStyleAlert];
+            [a addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"OK", nil) style:UIAlertActionStyleCancel handler:nil]];
+            [a addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"Apply", nil) style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+                [self applyFiles:@[out]];
+            }]];
+            [self presentViewController:a animated:YES completion:nil];
+        });
+    });
+}
+
+// Bulk convert: only encrypted .tendiex packs (plain .tendies need no conversion).
 - (void)convertPacks {
-    if (!self.files.count) {
-        TXAlert(self, NSLocalizedString(@"No wallpapers", nil), NSLocalizedString(@"Import a pack first.", nil));
+    NSMutableArray *targets = [NSMutableArray array];
+    for (NSString *path in self.files) {
+        if ([path.lowercaseString hasSuffix:@".tendiex"]) [targets addObject:path];
+    }
+    if (!targets.count) {
+        TXAlert(self, NSLocalizedString(@"No .tendiex packs", nil), NSLocalizedString(@"Nothing to convert — plain .tendies packs are applied directly. Use the row context menu to force-convert a specific file.", nil));
         return;
     }
     TXBusyView *busy = [TXBusyView showInView:self.view text:NSLocalizedString(@"Converting...", nil)];
-    NSArray *snapshot = [self.files copy];
+    NSArray *snapshot = [targets copy];
     dispatch_async(BQWorkQueue(), ^{
         NSMutableArray<NSString *> *ok = [NSMutableArray array];
         NSMutableArray<NSString *> *errors = [NSMutableArray array];
         for (NSString *path in snapshot) {
             NSString *stem = path.lastPathComponent.stringByDeletingPathExtension;
-            NSString *outName;
-            if ([path.lowercaseString hasSuffix:@".tendies"]) {
-                outName = [stem stringByAppendingString:@"-converted.tendies"];
-            } else {
-                outName = [stem stringByAppendingString:@".tendies"];
-            }
-            NSString *out = [[path stringByDeletingLastPathComponent] stringByAppendingPathComponent:outName];
+            NSString *out = [[path stringByDeletingLastPathComponent] stringByAppendingPathComponent:
+                             [stem stringByAppendingString:@".tendies"]];
             NSString *err = nil;
             if (TXConvertToTendies([NSURL fileURLWithPath:path], [NSURL fileURLWithPath:out], &err)) {
-                [ok addObject:outName];
+                [ok addObject:out.lastPathComponent];
             } else {
                 [errors addObject:[NSString stringWithFormat:@"%@: %@", path.lastPathComponent, err ?: @"failed"]];
             }
@@ -154,20 +208,14 @@
             if (errors.count) {
                 [msg appendString:NSLocalizedString(@"Errors:\n", nil)];
                 [msg appendString:[errors componentsJoinedByString:@"\n"]];
-                TXAlert(self, NSLocalizedString(@"Conversion finished", nil), msg);
-            } else {
-                TXAlert(self, NSLocalizedString(@"Conversion finished", nil), msg);
             }
+            TXAlert(self, NSLocalizedString(@"Conversion finished", nil), msg);
         });
     });
 }
 
-- (void)recoverPassword {
-    NSString *target = nil;
-    for (NSString *path in self.files) {
-        if ([path.lowercaseString hasSuffix:@".tendiex"]) { target = path; break; }
-    }
-    if (!target) {
+- (void)recoverPasswordForFile:(NSString *)target {
+    if (!target.length) {
         TXAlert(self, NSLocalizedString(@"No .tendiex packs", nil), NSLocalizedString(@"Import a .tendiex file first — the recovery search needs its verification bytes.", nil));
         return;
     }
@@ -195,11 +243,19 @@
                                                                 preferredStyle:UIAlertControllerStyleAlert];
             [a addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"Close", nil) style:UIAlertActionStyleCancel handler:nil]];
             [a addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"Convert to .tendies", nil) style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
-                [weakSelf convertPacks];
+                [weakSelf convertFile:target];
             }]];
             [weakSelf presentViewController:a animated:YES completion:nil];
         });
     });
+}
+
+- (void)recoverPassword {
+    NSString *target = nil;
+    for (NSString *path in self.files) {
+        if ([path.lowercaseString hasSuffix:@".tendiex"]) { target = path; break; }
+    }
+    [self recoverPasswordForFile:target];
 }
 
 - (void)importFiles {
@@ -263,6 +319,11 @@
     TXConfirm(self, NSLocalizedString(@"Respring?", nil), NSLocalizedString(@"Restart SpringBoard to apply wallpaper changes.", nil), ^{ BQRespring(); });
 }
 
+- (void)deleteFile:(NSString *)path {
+    [[NSFileManager defaultManager] removeItemAtPath:path error:nil];
+    [self reloadFiles];
+}
+
 #pragma mark - Table
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 2; }
@@ -279,7 +340,7 @@
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     if (section == 0) {
-        return NSLocalizedString(@"Apply writes descriptor folders into PosterBoard; Reset removes them. .tendiex packs are AES-encrypted: set the password in Settings, recover it by dictionary search, or convert the pack to plain .tendies once it decrypts.", nil);
+        return NSLocalizedString(@"Apply writes descriptor folders into PosterBoard; Reset removes them. Long-press or swipe an imported pack for per-file actions (Apply / Convert / Recover / Delete).", nil);
     }
     return nil;
 }
@@ -290,7 +351,7 @@
         if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"action"];
         NSArray *titles = @[NSLocalizedString(@"Apply All", nil),
                             NSLocalizedString(@"Import wallpapers", nil),
-                            NSLocalizedString(@"Convert to .tendies", nil),
+                            NSLocalizedString(@"Convert .tendiex to .tendies", nil),
                             NSLocalizedString(@"Recover .tendiex password", nil),
                             NSLocalizedString(@"Reset PosterBoard", nil),
                             NSLocalizedString(@"Open PosterBoard", nil),
@@ -309,7 +370,7 @@
     unsigned long long size = [attrs[NSFileSize] unsignedLongLongValue];
     cell.detailTextLabel.text = [NSByteCountFormatter stringFromByteCount:(long long)size countStyle:NSByteCountFormatterCountStyleFile];
     cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
-    cell.accessoryType = UITableViewCellAccessoryNone;
+    cell.accessoryType = self.tableView.editing ? UITableViewCellAccessoryNone : UITableViewCellAccessoryDisclosureIndicator;
     return cell;
 }
 
@@ -327,17 +388,58 @@
     }
 }
 
+- (void)tableView:(UITableView *)tableView commitEditingStyle:(UITableViewCellEditingStyle)editingStyle forRowAtIndexPath:(NSIndexPath *)indexPath {
+    if (editingStyle == UITableViewCellEditingStyleDelete && indexPath.section == 1) {
+        [self deleteFile:self.files[indexPath.row]];
+    }
+}
+
 - (UISwipeActionsConfiguration *)tableView:(UITableView *)tableView trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath {
     if (indexPath.section != 1) return nil;
+    NSString *path = self.files[indexPath.row];
     UIContextualAction *del = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleDestructive
                                                                      title:NSLocalizedString(@"Delete", nil)
                                                                    handler:^(UIContextualAction *action, UIView *v, void (^done)(BOOL)) {
-        NSString *path = self.files[indexPath.row];
-        [[NSFileManager defaultManager] removeItemAtPath:path error:nil];
-        [self reloadFiles];
+        [self deleteFile:path];
         done(YES);
     }];
-    return [UISwipeActionsConfiguration configurationWithActions:@[del]];
+    UIContextualAction *apply = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleNormal
+                                                                       title:NSLocalizedString(@"Apply", nil)
+                                                                     handler:^(UIContextualAction *action, UIView *v, void (^done)(BOOL)) {
+        [self applyFiles:@[path]];
+        done(YES);
+    }];
+    apply.backgroundColor = self.view.tintColor;
+    return [UISwipeActionsConfiguration configurationWithActions:@[del, apply]];
+}
+
+- (UIContextMenuConfiguration *)tableView:(UITableView *)tableView contextMenuConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath point:(CGPoint)point API_AVAILABLE(ios(13.0)) {
+    if (indexPath.section != 1) return nil;
+    NSString *path = self.files[indexPath.row];
+    BOOL isEncrypted = [path.lowercaseString hasSuffix:@".tendiex"];
+
+    NSMutableArray<UIAction *> *actions = [NSMutableArray array];
+    [actions addObject:[UIAction actionWithTitle:NSLocalizedString(@"Apply", nil) image:[UIImage systemImageNamed:@"paintbrush"] handler:^(__kindof UIAction *a) {
+        [self applyFiles:@[path]];
+    }]];
+    [actions addObject:[UIAction actionWithTitle:NSLocalizedString(@"Convert to .tendies", nil) image:[UIImage systemImageNamed:@"arrow.2.squarepath"] handler:^(__kindof UIAction *a) {
+        [self convertFile:path];
+    }]];
+    if (isEncrypted) {
+        [actions addObject:[UIAction actionWithTitle:NSLocalizedString(@"Recover .tendiex password", nil) image:[UIImage systemImageNamed:@"key"] handler:^(__kindof UIAction *a) {
+            [self recoverPasswordForFile:path];
+        }]];
+    }
+    UIAction *del = [UIAction actionWithTitle:NSLocalizedString(@"Delete", nil) image:[UIImage systemImageNamed:@"trash"]
+                                        identifier:nil handler:^(__kindof UIAction *a) {
+        [self deleteFile:path];
+    }];
+    del.attributes = UIMenuElementAttributesDestructive;
+    [actions addAction:del];
+
+    return [UIContextMenuConfiguration configurationWithIdentifier:nil previewProvider:nil actionProvider:^UIMenu *(NSArray<UIMenuElement *> *suggested) {
+        return [UIMenu menuWithTitle:@"" children:actions];
+    }];
 }
 
 @end

@@ -12,6 +12,7 @@
 // Logic ported from AirCard (MIT) universal flasher.
 
 NSArray<NSString *> *TXPassthmTargetDirs(NSString **err); // reachable TelephonyUI dirs
+NSArray<NSString *> *TXPassthmListCacheDirs(NSString **err); // TelephonyUI-* dirs that exist in /var/mobile/Library/Caches
 BOOL TXApplyPassthm(NSURL *url, int *count, NSString **err);
 BOOL TXRevertPassthm(NSString **err);
 BOOL TXPassthmBackupExists(void);

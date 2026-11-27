@@ -85,3 +85,12 @@
 "Version" = "Версия";
 "(empty)" = "(пусто)";
 "Close" = "Закрыть";
+
+"Edit" = "Изменить";
+"Done" = "Готово";
+"Convert .tendiex to .tendies" = "Конвертировать .tendiex в .tendies";
+"Share log" = "Поделиться логом";
+"Conversion failed" = "Ошибка конвертации";
+"Saved as %@. You can now Apply it like any .tendies pack." = "Сохранено как %@. Теперь можно применить как обычный пакет .tendies.";
+"Nothing to convert — plain .tendies packs are applied directly. Use the row context menu to force-convert a specific file." = "Конвертировать нечего — обычные .tendies применяются напрямую. Долгое нажатие на файл — принудительная конвертация конкретного файла.";
+"TelephonyUI on disk: %@\n\nFull details in the log — use “Share log” to save it." = "TelephonyUI на диске: %@\n\nПодробности в логе — «Поделиться логом», чтобы сохранить.";

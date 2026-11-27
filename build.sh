@@ -15,9 +15,9 @@ if [ -z "${SDK:-}" ]; then
         SDK="/opt/theos/sdks/iPhoneOS14.5.sdk"
     fi
 fi
-APP_NAME="Tendiex"
+APP_NAME="NXFlux"
 VERSION="0.1.0"
-BID="${BID:-com.tendiex.app}"
+BID="${BID:-com.nxflux.app}"
 BUILD="$ROOT/build"
 APP="$BUILD/Payload/$APP_NAME.app"
 
@@ -82,5 +82,5 @@ for localization in "$ROOT"/src/*.lproj; do
 done
 
 echo "[*] packing..."
-(cd "$BUILD" && zip -qry "Tendiex-$VERSION.ipa" Payload)
-echo "[*] done: $BUILD/Tendiex-$VERSION.ipa"
+(cd "$BUILD" && zip -qry "NXFlux-$VERSION.ipa" Payload)
+echo "[*] done: $BUILD/NXFlux-$VERSION.ipa"

@@ -38,6 +38,10 @@
         NSArray *telephony = TXPassthmTargetDirs(&tErr);
         BQLog(@"TelephonyUI dirs reachable: %@ err=%@", [telephony componentsJoinedByString:@", "] ?: @"(none)", tErr ?: @"-");
 
+        NSString *lErr = nil;
+        NSArray *existing = TXPassthmListCacheDirs(&lErr);
+        BQLog(@"TelephonyUI dirs on disk: %@ err=%@", [existing componentsJoinedByString:@", "] ?: @"(none)", lErr ?: @"-");
+
         BQLog(@"tendiex password set: %d", TXZipHasPassword());
         BQLog(@"=== diagnostics done");
 
@@ -46,7 +50,8 @@
             NSMutableString *msg = [NSMutableString string];
             [msg appendFormat:NSLocalizedString(@"App group: %@\n", nil), BQGroupID() ?: NSLocalizedString(@"(none) — class-7 escape unavailable", nil)];
             [msg appendFormat:NSLocalizedString(@"PosterBoard: %@\n", nil), pb ?: (pbErr ?: @"nil")];
-            [msg appendFormat:NSLocalizedString(@"TelephonyUI dirs: %@\n\nDetails in the log.", nil), telephony.count ? [telephony componentsJoinedByString:@", "] : NSLocalizedString(@"(none)", nil)];
+            [msg appendFormat:NSLocalizedString(@"TelephonyUI dirs: %@\n", nil), telephony.count ? [telephony componentsJoinedByString:@", "] : NSLocalizedString(@"(none)", nil)];
+            [msg appendFormat:NSLocalizedString(@"TelephonyUI on disk: %@\n\nFull details in the log — use “Share log” to save it.", nil), existing.count ? [existing componentsJoinedByString:@", "] : NSLocalizedString(@"(none)", nil)];
             TXAlert(self, NSLocalizedString(@"Diagnostics", nil), msg);
         });
     });
@@ -85,6 +90,22 @@
     [self presentViewController:a animated:YES completion:nil];
 }
 
+- (void)shareLog {
+    NSString *path = BQLogPath();
+    if (![[NSFileManager defaultManager] fileExistsAtPath:path]) {
+        TXAlert(self, NSLocalizedString(@"Log", nil), NSLocalizedString(@"(empty)", nil));
+        return;
+    }
+    UIActivityViewController *avc = [[UIActivityViewController alloc]
+        initWithActivityItems:@[[NSURL fileURLWithPath:path]]
+               applicationActivities:nil];
+    UIViewController *top = TXTopViewController() ?: self;
+    if ([top isKindOfClass:[UIViewController class]]) {
+        if (@available(iOS 13.0, *)) avc.modalPresentationStyle = UIModalPresentationAutomatic;
+        [top presentViewController:avc animated:YES completion:nil];
+    }
+}
+
 - (void)clearLog {
     [[NSFileManager defaultManager] removeItemAtPath:BQLogPath() error:nil];
     TXAlert(self, NSLocalizedString(@"Log cleared", nil), nil);
@@ -95,7 +116,7 @@
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 2; }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return section == 0 ? 3 : 2;
+    return section == 0 ? 4 : 2;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
@@ -128,6 +149,10 @@
                 cell.textLabel.text = NSLocalizedString(@"Open log", nil);
                 cell.detailTextLabel.text = @"";
                 break;
+            case 3:
+                cell.textLabel.text = NSLocalizedString(@"Share log", nil);
+                cell.detailTextLabel.text = @"";
+                break;
         }
     } else {
         switch (indexPath.row) {
@@ -151,6 +176,7 @@
             case 0: [self runDiagnostics]; break;
             case 1: [self setTendiexPassword]; break;
             case 2: [self openLog]; break;
+            case 3: [self shareLog]; break;
         }
     } else {
         if (indexPath.row == 0) [self clearLog];

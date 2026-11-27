@@ -5,11 +5,11 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>Tendiex</string>
+	<string>NXFlux</string>
 	<key>CFBundleExecutable</key>
-	<string>Tendiex</string>
+	<string>NXFlux</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.tendiex.app</string>
+	<string>com.nxflux.app</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleLocalizations</key>
@@ -18,7 +18,7 @@
 		<string>ru</string>
 	</array>
 	<key>CFBundleName</key>
-	<string>Tendiex</string>
+	<string>NXFlux</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>

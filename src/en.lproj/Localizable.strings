@@ -87,3 +87,12 @@
 "Version" = "Version";
 "(empty)" = "(empty)";
 "Close" = "Close";
+
+"Edit" = "Edit";
+"Done" = "Done";
+"Convert .tendiex to .tendies" = "Convert .tendiex to .tendies";
+"Share log" = "Share log";
+"Conversion failed" = "Conversion failed";
+"Saved as %@. You can now Apply it like any .tendies pack." = "Saved as %@. You can now Apply it like any .tendies pack.";
+"Nothing to convert — plain .tendies packs are applied directly. Use the row context menu to force-convert a specific file." = "Nothing to convert — plain .tendies packs are applied directly. Use the row context menu to force-convert a specific file.";
+"TelephonyUI on disk: %@\n\nFull details in the log — use “Share log” to save it." = "TelephonyUI on disk: %@\n\nFull details in the log — use “Share log” to save it.";

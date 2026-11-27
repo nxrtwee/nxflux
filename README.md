@@ -1,5 +1,7 @@
-# Tendiex
+# NXFlux
 
+
+> Репозиторий: https://github.com/nxrtwee/nxflux
 Objective-C приложение для iOS **26.x – 27.x**: установка обоев PosterBoard
 (`.tendies` / `.tendiex`) и тем клавиатуры пароля (`.passthm`) без
 джейлбрейка — на уровне `containermanagerd`.
@@ -37,7 +39,7 @@ Objective-C приложение для iOS **26.x – 27.x**: установк�
 
 ```bash
 ./build.sh           # macOS: SDK от xcrun; Linux: Theos SDK
-# -> build/Tendiex-0.1.0.ipa  (unsigned)
+# -> build/NXFlux-0.1.0.ipa  (unsigned)
 ```
 
 CI: GitHub Actions собирает unsigned IPA на macos-15 (`.github/workflows/build.yml`),

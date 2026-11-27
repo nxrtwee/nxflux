@@ -236,6 +236,27 @@ NSArray<NSString *> *TXPassthmTargetDirs(NSString **err) {
     return out;
 }
 
+// What actually exists on the device: list /var/mobile/Library/Caches and
+// collect every TelephonyUI-* entry. This tells us whether the passcode
+// caches moved to a new version directory (e.g. TelephonyUI-11 on iOS 27).
+NSArray<NSString *> *TXPassthmListCacheDirs(NSString **err) {
+    NSString *link = nil;
+    int64_t h = BQEscape(TXTelephonyCachesRoot(), &link);
+    if (h < 0) {
+        if (err) *err = [NSString stringWithFormat:@"escape to Caches failed (%lld)", (long long)h];
+        BQLog(@"passthm: cache listing failed: %@", *err ?: @"?");
+        return @[];
+    }
+    NSArray *all = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:link error:nil] ?: @[];
+    NSMutableArray *out = [NSMutableArray array];
+    for (NSString *name in all) {
+        if ([name hasPrefix:@"TelephonyUI"]) [out addObject:name];
+    }
+    BQEndEscape(h);
+    BQLog(@"passthm: caches root lists %@", out.count ? [out componentsJoinedByString:@", "] : @"(no TelephonyUI dirs)");
+    return out;
+}
+
 // Escape to the Caches root and create the TelephonyUI dir if missing.
 static BOOL TXEnsureTelephonyDir(NSString *name) {
     NSString *link = nil;
